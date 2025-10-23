@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Subtitle Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Indigo & Slate -->
+    <!-- Application Structure Plan: The app follows a 4-step workflow: 1. Upload, 2. Configure, 3. Process, 4. Edit & Export. This linear, task-oriented flow is best for a tool like this, as it guides the user through a complex process. The core of the app is a *simulation* of a real backend. Due to single-file constraints, it does NOT make real API calls to ASR or Translation services. Instead, it simulates the processing time and then displays a mock, editable transcript to demonstrate the full UI and user experience. -->
+    <!-- Visualization & Content Choices: 1. Info: Video File. Goal: Input. Method: Styled <input type="file">. Interaction: Select file. Justification: Core entry point. Library: HTML/JS. 2. Info: Processing Status. Goal: Inform. Method: Progress bar & text updates. Interaction: Passive. Justification: Gives feedback on a (simulated) long-running task. Library: HTML/JS/Tailwind. 3. Info: Subtitle Transcript. Goal: Edit/Organize. Method: Scrollable list of editable text areas with timestamps. Interaction: Text editing. Justification: This is the primary "editor" UI, mimicking tools like Zeemo. Library: HTML/JS/Tailwind. 4. Info: Final Output. Goal: Output. Method: "Download .srt" button. Interaction: Click to download. Justification: Provides a tangible, functional output from the (mock) data. Library: JS (Blob creation). -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .hidden-step {
+            display: none;
+        }
+        .file-upload-zone {
+            border: 2px dashed #cbd5e1;
+            transition: all 0.2s ease;
+        }
+        .file-upload-zone.dragover {
+            border-color: #4f46e5;
+            background-color: #eef2ff;
+        }
+        .caption-editor-grid {
+            grid-template-columns: 1fr 2fr;
+        }
+        @media (max-width: 768px) {
+            .caption-editor-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+        .progress-bar-fill {
+            transition: width 0.5s ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen">
+
+    <div class="container mx-auto max-w-6xl p-4 sm:p-8">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl sm:text-4xl font-bold text-indigo-600">AI Subtitle Generator</h1>
+            <p class="mt-2 text-lg text-slate-600">Upload a video to automatically transcribe and translate subtitles using AI.</p>
+        </header>
+
+        <main class="bg-white rounded-xl shadow-xl p-6 sm:p-10">
+            
+            <!-- Step 1: Upload -->
+            <section id="step-1" class="text-center">
+                <h2 class="text-2xl font-semibold mb-4">Step 1: Upload Your Video</h2>
+                <div id="file-upload-zone" class="file-upload-zone rounded-lg p-10 sm:p-16 text-center cursor-pointer">
+                    <input type="file" id="file-input" class="hidden" accept="video/*">
+                    <div class="flex flex-col items-center text-slate-500">
+                        <span class="text-6xl mb-2">&#128226;</span>
+                        <span class="font-semibold">Drag & drop a video file or <span class="text-indigo-600">click to browse</span></span>
+                        <span class="text-sm mt-1">MP4, MOV, or AVI. Max 500MB (Demo).</span>
+                    </div>
+                </div>
+                <div id="file-info" class="hidden-step mt-4 text-lg font-medium text-slate-700"></div>
+            </section>
+
+            <!-- Step 2: Configure -->
+            <section id="step-2" class="hidden-step mt-8">
+                <h2 class="text-2xl font-semibold mb-6">Step 2: Configure Translation</h2>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="md:col-span-2">
+                        <label for="source-lang" class="block text-sm font-medium text-slate-700 mb-1">Source Language (Spoken in Video)</label>
+                        <select id="source-lang" class="w-full p-3 border border-slate-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                            <option value="ml">Malayalam</option>
+                            <option value="en">English</option>
+                            <option value="hi">Hindi</option>
+                            <option value="es">Spanish</option>
+                            <option value="fr">French</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="target-lang" class="block text-sm font-medium text-slate-700 mb-1">Target Language (Subtitles)</label>
+                        <select id="target-lang" class="w-full p-3 border border-slate-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                            <option value="en">English</option>
+                            <option value="ml">Malayalam</option>
+                            <option value="hi">Hindi</option>
+                            <option value="es">Spanish</option>
+                            <option value="fr">French</option>
+                        </select>
+                    </div>
+                </div>
+                <button id="generate-btn" class="w-full bg-indigo-600 text-white font-bold py-3 px-6 rounded-lg hover:bg-indigo-700 transition-colors mt-6 text-lg">
+                    Generate Subtitles
+                </button>
+            </section>
+
+            <!-- Step 3: Processing -->
+            <section id="step-3" class="hidden-step mt-8 text-center">
+                <h2 class="text-2xl font-semibold mb-4">Processing Your Video...</h2>
+                <p id="progress-text" class="text-slate-600 mb-4">This may take a few moments.</p>
+                <div class="w-full bg-slate-200 rounded-full h-4 overflow-hidden">
+                    <div id="progress-bar-fill" class="progress-bar-fill bg-indigo-600 h-4 rounded-full" style="width: 0%"></div>
+                </div>
+            </section>
+
+            <!-- Step 4: Edit & Export -->
+            <section id="step-4" class="hidden-step mt-8">
+                <h2 class="text-2xl font-semibold mb-6">Step 3: Review & Export</h2>
+                <div class="caption-editor-grid gap-8">
+                    <div class="video-preview-col">
+                        <h3 class="text-xl font-semibold mb-3">Video Preview</h3>
+                        <div class="sticky top-8">
+                            <video id="video-preview" class="w-full rounded-lg bg-slate-900 shadow-lg" controls></video>
+                            <div class="mt-6 grid grid-cols-2 gap-4">
+                                <button id="download-srt-btn" class="w-full bg-slate-700 text-white font-bold py-3 px-4 rounded-lg hover:bg-slate-800 transition-colors">
+                                    Download .SRT
+                                </button>
+                                <button id="burn-btn" class="w-full bg-indigo-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-indigo-700 transition-colors">
+                                    Export Video
+                                </button>
+                            </div>
+                            <div id="export-message" class="hidden-step mt-3 text-center p-3 bg-blue-100 text-blue-800 rounded-lg">Exporting video... (Demo)</div>
+                        </div>
+                    </div>
+                    <div class="caption-editor-col">
+                        <h3 class="text-xl font-semibold mb-3">Subtitle Editor</h3>
+                        <div id="caption-editor" class="h-[60vh] overflow-y-auto border border-slate-300 rounded-lg p-4 bg-slate-50 space-y-4">
+                            <!-- Captions will be dynamically inserted here -->
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const appState = {
+                videoFile: null,
+                subtitles: [],
+                mockSubtitles: [
+                    { id: 1, start: "00:00:01,230", end: "00:00:04,500", text: "Hello everyone and welcome to this demonstration." },
+                    { id: 2, start: "00:00:04,800", end: "00:00:07,100", text: "Today, we are looking at live translation." },
+                    { id: 3, start: "00:00:07,500", end: "00:00:10,300", text: "As you can see, the text appears on the screen." },
+                    { id: 4, start: "00:00:10,800", end: "00:00:12,900", text: "This is translated from Malayalam to English." },
+                    { id: 5, start: "00:00:13,200", end: "00:00:15,000", text: "The system is fast and accurate." },
+                    { id: 6, start: "00:00:15,500", end: "00:00:18,200", text: "You can edit this text in the editor on the right." },
+                    { id: 7, start: "00:00:18,500", end: "00:00:20,100", text: "Thank you for watching." }
+                ]
+            };
+
+            const uploadZone = document.getElementById('file-upload-zone');
+            const fileInput = document.getElementById('file-input');
+            const fileInfo = document.getElementById('file-info');
+            
+            const step1 = document.getElementById('step-1');
+            const step2 = document.getElementById('step-2');
+            const step3 = document.getElementById('step-3');
+            const step4 = document.getElementById('step-4');
+
+            const generateBtn = document.getElementById('generate-btn');
+            const progressText = document.getElementById('progress-text');
+            const progressBarFill = document.getElementById('progress-bar-fill');
+            
+            const videoPreview = document.getElementById('video-preview');
+            const captionEditor = document.getElementById('caption-editor');
+            const downloadSrtBtn = document.getElementById('download-srt-btn');
+            const burnBtn = document.getElementById('burn-btn');
+            const exportMessage = document.getElementById('export-message');
+
+            uploadZone.addEventListener('click', () => fileInput.click());
+            fileInput.addEventListener('change', handleFileSelect);
+            
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                uploadZone.addEventListener(eventName, preventDefaults, false);
+            });
+            ['dragenter', 'dragover'].forEach(eventName => {
+                uploadZone.addEventListener(eventName, () => uploadZone.classList.add('dragover'), false);
+            });
+            ['dragleave', 'drop'].forEach(eventName => {
+                uploadZone.addEventListener(eventName, () => uploadZone.classList.remove('dragover'), false);
+            });
+            uploadZone.addEventListener('drop', handleFileDrop, false);
+
+            function preventDefaults(e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            
+            function handleFileDrop(e) {
+                const dt = e.dataTransfer;
+                const file = dt.files[0];
+                handleFile(file);
+            }
+
+            function handleFileSelect(e) {
+                const file = e.target.files[0];
+                handleFile(file);
+            }
+
+            function handleFile(file) {
+                if (file && file.type.startsWith('video/')) {
+                    appState.videoFile = file;
+                    fileInfo.textContent = `File selected: ${file.name}`;
+                    fileInfo.classList.remove('hidden-step');
+                    step2.classList.remove('hidden-step');
+                    
+                    const videoURL = URL.createObjectURL(file);
+                    videoPreview.src = videoURL;
+                } else {
+                    fileInfo.textContent = 'Please select a valid video file.';
+                    fileInfo.classList.remove('hidden-step');
+                }
+            }
+
+            generateBtn.addEventListener('click', simulateProcessing);
+
+            async function simulateProcessing() {
+                step2.classList.add('hidden-step');
+                step3.classList.remove('hidden-step');
+
+                const steps = [
+                    { text: "Step 1/4: Uploading video...", width: "25%" },
+                    { text: "Step 2/4: Extracting audio...", width: "50%" },
+                    { text: "Step 3/4: Transcribing speech...", width: "75%" },
+                    { text: "Step 4/4: Translating text...", width: "100%" },
+                    { text: "Done!", width: "100%" }
+                ];
+
+                // Show initial progress
+                let currentStep = 0;
+                const progressInterval = setInterval(() => {
+                    if (currentStep < steps.length - 1) {
+                        progressText.textContent = steps[currentStep].text;
+                        progressBarFill.style.width = steps[currentStep].width;
+                        currentStep++;
+                    }
+                }, 1000);
+
+                try {
+                    // Get form data
+                    const sourceLanguage = document.getElementById('source-lang').value;
+                    const targetLanguage = document.getElementById('target-lang').value;
+
+                    // Create FormData for file upload
+                    const formData = new FormData();
+                    formData.append('video', appState.videoFile);
+                    formData.append('sourceLanguage', sourceLanguage);
+                    formData.append('targetLanguage', targetLanguage);
+
+                    // Update progress to show uploading
+                    progressText.textContent = "Uploading video to server...";
+                    progressBarFill.style.width = "25%";
+
+                    // Make API call to backend
+                    const response = await fetch('http://localhost:3001/api/generate-subtitles', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    const result = await response.json();
+
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || 'Failed to generate subtitles');
+                    }
+
+                    // Update progress to show processing
+                    progressText.textContent = "Processing video...";
+                    progressBarFill.style.width = "50%";
+
+                    // Simulate processing steps while waiting for real processing
+                    setTimeout(() => {
+                        progressText.textContent = "Transcribing speech...";
+                        progressBarFill.style.width = "75%";
+                    }, 2000);
+
+                    setTimeout(() => {
+                        progressText.textContent = "Translating text...";
+                        progressBarFill.style.width = "90%";
+                    }, 4000);
+
+                    // Wait a bit more to show the processing steps
+                    await new Promise(resolve => setTimeout(resolve, 2000));
+
+                    // Clear the progress interval
+                    clearInterval(progressInterval);
+
+                    // Update progress to show completion
+                    progressText.textContent = "Done!";
+                    progressBarFill.style.width = "100%";
+
+                    // Store the real subtitles from the API response
+                    appState.subtitles = result.result.subtitles;
+
+                    // Show the results
+                    setTimeout(() => {
+                        step3.classList.add('hidden-step');
+                        step4.classList.remove('hidden-step');
+                        loadCaptionEditor();
+                    }, 500);
+
+                } catch (error) {
+                    console.error('Error generating subtitles:', error);
+                    
+                    // Clear the progress interval
+                    clearInterval(progressInterval);
+                    
+                    // Show error message
+                    progressText.textContent = `Error: ${error.message}`;
+                    progressBarFill.style.width = "0%";
+                    progressBarFill.style.backgroundColor = "#ef4444";
+                    
+                    // Show error for 3 seconds, then go back to step 2
+                    setTimeout(() => {
+                        step3.classList.add('hidden-step');
+                        step2.classList.remove('hidden-step');
+                        progressBarFill.style.backgroundColor = "#4f46e5";
+                        progressBarFill.style.width = "0%";
+                    }, 3000);
+                }
+            }
+
+            function loadCaptionEditor() {
+                captionEditor.innerHTML = '';
+                appState.subtitles.forEach(sub => {
+                    const subElement = document.createElement('div');
+                    subElement.className = 'bg-white p-3 rounded-lg border border-slate-200 shadow-sm';
+                    subElement.innerHTML = `
+                        <div class="flex justify-between items-center mb-2">
+                            <span class="font-mono text-sm text-indigo-600">${sub.start} &rarr; ${sub.end}</span>
+                            <span class="text-sm text-slate-500">ID: ${sub.id}</span>
+                        </div>
+                        <textarea data-id="${sub.id}" class="w-full p-2 border border-slate-300 rounded-md h-20">${sub.text}</textarea>
+                    `;
+                    subElement.querySelector('textarea').addEventListener('input', (e) => {
+                        const id = parseInt(e.target.dataset.id);
+                        const subToUpdate = appState.subtitles.find(s => s.id === id);
+                        subToUpdate.text = e.target.value;
+                    });
+                    captionEditor.appendChild(subElement);
+                });
+            }
+
+            downloadSrtBtn.addEventListener('click', downloadSRT);
+
+            function formatSrtTime(timeStr) {
+                return timeStr.replace('.', ',');
+            }
+            
+            function downloadSRT() {
+                let srtContent = '';
+                appState.subtitles.forEach((sub, index) => {
+                    srtContent += `${index + 1}\n`;
+                    srtContent += `${formatSrtTime(sub.start)} --> ${formatSrtTime(sub.end)}\n`;
+                    srtContent += `${sub.text}\n\n`;
+                });
+
+                const blob = new Blob([srtContent], { type: 'text/plain' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'subtitles.srt';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }
+            
+            burnBtn.addEventListener('click', () => {
+                exportMessage.classList.remove('hidden-step');
+                setTimeout(() => {
+                    exportMessage.classList.add('hidden-step');
+                }, 3000);
+            });
+        });
+    </script>
+</body>
+</html>
